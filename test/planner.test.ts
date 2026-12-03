@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import telegram from "../api/telegram.ts";
 import reminders from "../api/reminders.ts";
+import planner from "../api/planner.ts";
 import { describePlan, parseVillage, plan } from "../src/planner.ts";
 
 function exportAt(timestamp: number) {
@@ -111,4 +112,79 @@ test("private pairing, import, and signed scheduler retries", async context => {
   assert.equal((await reminders.fetch(scheduled())).status, 200);
   assert.equal(messages.length, 3);
   assert.match(messages[2], /Wizard Tower → L17/);
+});
+
+test("the hosted planner authenticates and preserves a web import when Telegram pairs", async context => {
+  const origin = "https://planner.example";
+  const code = "a".repeat(48);
+  const secret = "b".repeat(48);
+  const config = {
+    PLANNER_URL: origin,
+    TELEGRAM_PAIRING_CODE: code,
+    TELEGRAM_WEBHOOK_SECRET: secret,
+    TELEGRAM_BOT_TOKEN: "test",
+    UPSTASH_REDIS_REST_URL: "https://redis.example",
+    UPSTASH_REDIS_REST_TOKEN: "test",
+    QSTASH_TOKEN: "test",
+    QSTASH_URL: "https://qstash.upstash.io",
+    QSTASH_CURRENT_SIGNING_KEY: "current",
+    QSTASH_NEXT_SIGNING_KEY: "next",
+  };
+  const previous = Object.keys(config).map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, config);
+  context.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  let saved: string | null = null;
+  const calls: string[] = [];
+  context.mock.method(globalThis, "fetch", async (input: string | URL, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.host === "api.telegram.org") {
+      calls.push(url.pathname.split("/").at(-1)!);
+      return Response.json({ ok: true, result: { username: "cocPlannerBot" } });
+    }
+    if (url.host === "qstash.upstash.io") {
+      if (url.pathname === "/v2/keys") return Response.json({ current: "current", next: "next" });
+      assert.match(url.pathname, /^\/v2\/schedules\//);
+      calls.push("schedule");
+      return Response.json({ scheduleId: "coc-planner-reminders" });
+    }
+    assert.equal(url.host, "redis.example");
+    const [command, key, value] = JSON.parse(String(init.body));
+    if (command === "GET") return Response.json({ result: saved });
+    if (command === "SET" && key.endsWith(":state")) saved = value;
+    return Response.json({ result: "OK" });
+  });
+
+  const url = `${origin}/api/planner`;
+  const post = (body: object, cookie = "", requestOrigin = origin) => planner.fetch(new Request(url, {
+    method: "POST",
+    headers: { origin: requestOrigin, cookie, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  assert.equal((await planner.fetch(new Request(url))).status, 401);
+  assert.equal((await post({ action: "login", code: "wrong" })).status, 401);
+  const login = await post({ action: "login", code });
+  assert.equal(login.status, 200);
+  const setCookie = login.headers.get("set-cookie") ?? "";
+  assert.match(setCookie, /Secure; HttpOnly; SameSite=Strict/);
+  const cookie = setCookie.split(";")[0];
+  assert.equal((await post({ action: "activate" }, cookie, "https://other.example")).status, 403);
+  assert.equal((await post({ action: "activate" }, cookie)).status, 200);
+  assert.deepEqual(calls, ["getMe", "setWebhook", "schedule"]);
+  assert.equal((await post({ action: "import", village: exportAt(Math.floor(Date.now() / 1_000)) }, cookie)).status, 200);
+  assert.equal((await post({ action: "test" }, cookie)).status, 409);
+  await telegram.fetch(new Request(`${origin}/api/telegram`, {
+    method: "POST",
+    headers: { "x-telegram-bot-api-secret-token": secret },
+    body: JSON.stringify({ message: { text: `/start ${code}`, chat: { type: "private", id: 123 } } }),
+  }));
+  const response = await planner.fetch(new Request(url, { headers: { cookie } }));
+  const state = await response.json();
+  assert.equal(state.telegramConnected, true);
+  assert.equal(state.village.townHall, 18);
+  assert.equal((await post({ action: "test" }, cookie)).status, 200);
 });

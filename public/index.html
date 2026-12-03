@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10231e">
+  <meta name="description" content="A private Clash of Clans upgrade planner with Telegram builder reminders.">
+  <title>Clash Upgrade Planner</title>
+  <link rel="stylesheet" href="/planner.css">
+  <script src="/planner.js" type="module"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">Clash of Clans</p>
+        <h1>Upgrade planner</h1>
+      </div>
+      <button id="sign-out" class="quiet" type="button" hidden>Sign out</button>
+    </header>
+
+    <section id="sign-in" class="panel login" hidden>
+      <h2>Open your village</h2>
+      <p>Use the pairing code you saved in Vercel for this planner.</p>
+      <form id="login-form">
+        <label for="pairing-code">Pairing code</label>
+        <input id="pairing-code" type="password" autocomplete="current-password" maxlength="64" required>
+        <button type="submit">Open planner</button>
+      </form>
+    </section>
+
+    <p id="notice" class="notice" role="status">Loading your planner…</p>
+
+    <div id="dashboard" hidden>
+      <section class="panel summary" aria-label="Village summary">
+        <div>
+          <p class="eyebrow">Your village</p>
+          <h2 id="village-title">No village imported</h2>
+          <p id="village-detail">Import your village to see builder availability.</p>
+        </div>
+        <div id="builders" class="builder-count" hidden></div>
+      </section>
+
+      <div class="columns">
+        <section class="panel">
+          <h2>Upgrades in progress</h2>
+          <p id="active-empty">Estimated finish times appear here after import.</p>
+          <ul id="active-list" class="rows"></ul>
+        </section>
+        <section class="panel">
+          <h2>Suggested next upgrades</h2>
+          <p id="suggestions-empty">Import your village to see what you can upgrade next.</p>
+          <ul id="suggestions-list" class="rows"></ul>
+          <p id="prices" class="caption" hidden>Base prices and durations. Check your loot and discounts in-game.</p>
+        </section>
+
+        <section class="panel">
+          <h2>Import village data</h2>
+          <p>In Clash of Clans, use <strong>Settings → More Settings → Data Export → Copy</strong>. Reimport after starting or speeding up upgrades.</p>
+          <form id="import-form">
+            <label for="village-file">Choose a JSON or text file</label>
+            <input id="village-file" type="file" accept=".json,.txt,application/json,text/plain">
+            <label for="export">Or paste the village JSON</label>
+            <textarea id="export" rows="4" spellcheck="false" placeholder="Paste your village export"></textarea>
+            <button type="submit">Import village</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>Telegram reminders</h2>
+            <span id="telegram-status" class="status">Waiting for setup</span>
+          </div>
+          <p id="setup-message">Activate the reminder schedule, then connect your private Telegram chat.</p>
+          <p id="pair-message" hidden>Open your bot and send <code>/start YOUR_PAIRING_CODE</code> using the same code you used to sign in here.</p>
+          <div class="actions">
+            <button id="activate" type="button">Activate reminders</button>
+            <a id="telegram-link" class="button quiet" href="https://t.me/cocPlannerBot" target="_blank" rel="noopener noreferrer" hidden>Open Telegram</a>
+            <button id="check-connection" class="quiet" type="button" hidden>Check connection</button>
+            <button id="test-message" class="quiet" type="button" hidden>Send test message</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

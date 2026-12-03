@@ -1,5 +1,5 @@
-import { activeUpgrades, describePlan, parseVillage, type Village } from "../src/planner.ts";
-import { downloadExport, env, exclusively, loadState, matches, saveState, sendMessage } from "../src/services.ts";
+import { describePlan, parseVillage, type Village } from "../src/planner.ts";
+import { downloadExport, env, exclusively, importVillage, loadState, matches, saveState, sendMessage } from "../src/services.ts";
 
 type Message = {
   chat: { id: number; type: string };
@@ -20,11 +20,13 @@ export default {
 
     return exclusively(async () => {
       const state = await loadState();
-      if (!state) {
+      if (!state?.chatId) {
         const code = input.match(/^\/start\s+([\w-]+)$/)?.[1];
         if (matches(code, env("TELEGRAM_PAIRING_CODE"))) {
-          await saveState({ chatId, sent: [] });
-          await sendMessage(chatId, "Planner connected. Send your in-game village JSON as text or a file.");
+          await saveState({ sent: [], ...state, chatId });
+          await sendMessage(chatId, state?.village
+            ? "Planner connected. Use /plan to see your latest import."
+            : "Planner connected. Import your village on the planner website or send it here.");
         }
         return new Response("OK");
       }
@@ -41,16 +43,18 @@ export default {
         } catch {
           reply = "I couldn’t read that export. Copy it again from Clash of Clans and send the full JSON or a text file.";
         }
-        if (village && state.village && village.tag !== state.village.tag) {
-          reply = "This planner is linked to the player in your first import.";
-        } else if (village && state.village && village.timestamp <= state.village.timestamp) {
-          reply = "I already have an export at least this recent. Use /plan to see it.";
-        } else if (village) {
-          // Imports seed ongoing reminders. Past finishes are visible in the projected plan.
-          const cutoff = Math.floor(Date.now() / 1_000);
-          const sent = activeUpgrades(village).filter(upgrade => upgrade.endsAt <= cutoff).map(upgrade => upgrade.key);
-          await saveState({ chatId, village, sent });
-          reply = describePlan(village);
+        if (village) {
+          let updated: ReturnType<typeof importVillage> | undefined;
+          try {
+            updated = importVillage(state, village);
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            reply = error.message;
+          }
+          if (updated) {
+            await saveState(updated);
+            reply = describePlan(village);
+          }
         }
       }
       await sendMessage(chatId, reply);

@@ -21,7 +21,7 @@ export default {
 
     return exclusively(async () => {
       const state = await loadState();
-      if (!state?.village) return new Response("OK");
+      if (!state?.village || !state.chatId) return new Response("OK");
       const now = Math.floor(Date.now() / 1_000);
       const sent = new Set(state.sent);
       const due = activeUpgrades(state.village).filter(upgrade => upgrade.endsAt <= now && !sent.has(upgrade.key));

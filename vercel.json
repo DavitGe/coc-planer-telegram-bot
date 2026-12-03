@@ -1,7 +1,14 @@
 {
   "framework": null,
-  "rewrites": [
-    { "source": "/", "destination": "/api/status" }
+  "outputDirectory": "public",
+  "headers": [
+    {
+      "source": "/",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
   ],
   "functions": {
     "api/*.ts": { "maxDuration": 30 }

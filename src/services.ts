@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import type { Village } from "./planner.ts";
+import { activeUpgrades, type Village } from "./planner.ts";
 
 export function env(name: string): string {
   const value = process.env[name];
@@ -59,7 +59,7 @@ async function redis<T>(...command: (string | number)[]): Promise<T> {
   return data.result;
 }
 
-export type PlannerState = { chatId: number; village?: Village; sent: string[] };
+export type PlannerState = { chatId?: number; village?: Village; sent: string[]; configuredAt?: number };
 const stateKey = "coc-planner:v1:state";
 const lockKey = "coc-planner:v1:lock";
 
@@ -70,6 +70,18 @@ export async function loadState(): Promise<PlannerState | undefined> {
 
 export async function saveState(state: PlannerState): Promise<void> {
   await redis("SET", stateKey, JSON.stringify(state));
+}
+
+export function importVillage(state: PlannerState, village: Village): PlannerState {
+  if (state.village && village.tag !== state.village.tag) {
+    throw new Error("This planner is linked to the player in your first import.");
+  }
+  if (state.village && village.timestamp <= state.village.timestamp) {
+    throw new Error("The planner already has an export at least this recent.");
+  }
+  const cutoff = Math.floor(Date.now() / 1_000);
+  const sent = activeUpgrades(village).filter(upgrade => upgrade.endsAt <= cutoff).map(upgrade => upgrade.key);
+  return { ...state, village, sent };
 }
 
 export async function exclusively(action: () => Promise<Response>): Promise<Response> {
