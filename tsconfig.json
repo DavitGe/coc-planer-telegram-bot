@@ -4,6 +4,7 @@
     "module": "NodeNext",
     "strict": true,
     "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true
