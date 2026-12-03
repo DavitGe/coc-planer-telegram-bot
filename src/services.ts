@@ -1,10 +1,21 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { activeUpgrades, type Village } from "./planner.ts";
 
+export class ServiceError extends Error {}
+
 export function env(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing ${name}`);
+  const value = process.env[name]?.trim();
+  if (!value) throw new ServiceError(`Set ${name} under Production in Vercel and redeploy.`);
   return value;
+}
+
+export function httpsUrl(name: string): URL {
+  const value = env(name);
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (!url || url.protocol !== "https:" || url.username || url.password) {
+    throw new ServiceError(`${name} must be an HTTPS URL. Check the value in Vercel and redeploy.`);
+  }
+  return url;
 }
 
 export function matches(actual: string | null | undefined, required: string): boolean {
@@ -14,19 +25,23 @@ export function matches(actual: string | null | undefined, required: string): bo
 }
 
 export async function telegram<T>(method: string, payload: object): Promise<T> {
+  const token = env("TELEGRAM_BOT_TOKEN");
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${env("TELEGRAM_BOT_TOKEN")}/${method}`, {
+    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(6_000),
     });
   } catch {
-    throw new Error(`Telegram ${method} could not be reached`);
+    throw new ServiceError("Telegram could not be reached. Try again shortly.");
   }
-  const result = await response.json() as { ok: boolean; result: T };
-  if (!response.ok || !result.ok) throw new Error(`Telegram ${method} returned status ${response.status}`);
+  if (response.status === 401 || (response.status === 404 && method === "getMe")) {
+    throw new ServiceError("Telegram rejected the bot token. Check TELEGRAM_BOT_TOKEN in Vercel and redeploy.");
+  }
+  const result = await response.json().catch(() => null) as { ok: boolean; result: T } | null;
+  if (!response.ok || !result?.ok) throw new ServiceError(`Telegram ${method} failed (HTTP ${response.status}).`);
   return result.result;
 }
 
@@ -48,14 +63,30 @@ export async function downloadExport(fileId: string): Promise<string> {
 }
 
 async function redis<T>(...command: (string | number)[]): Promise<T> {
-  const response = await fetch(env("UPSTASH_REDIS_REST_URL"), {
-    method: "POST",
-    headers: { authorization: `Bearer ${env("UPSTASH_REDIS_REST_TOKEN")}`, "content-type": "application/json" },
-    body: JSON.stringify(command),
-    signal: AbortSignal.timeout(5_000),
-  });
-  const data = await response.json() as { result: T; error?: string };
-  if (!response.ok || data.error) throw new Error(`Redis ${command[0]} failed`);
+  const url = httpsUrl("UPSTASH_REDIS_REST_URL");
+  if (url.pathname !== "/" || url.search || url.hash) {
+    throw new ServiceError("UPSTASH_REDIS_REST_URL must be the base HTTPS URL from Redis → Connect → REST.");
+  }
+  const token = env("UPSTASH_REDIS_REST_TOKEN");
+  let response: Response;
+  try {
+    response = await fetch(url.href.replace(/\/$/, ""), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    throw new ServiceError("Could not connect to Upstash Redis. Check UPSTASH_REDIS_REST_URL in Vercel and try again.");
+  }
+  const data = await response.json().catch(() => null) as { result: T; error?: string } | null;
+  if (response.status === 401 || response.status === 403 || /wrongpass|noperm|read.only|auth token|unauthorized/i.test(data?.error ?? "")) {
+    throw new ServiceError("Upstash Redis rejected access. Copy the standard read/write REST token for the same database into UPSTASH_REDIS_REST_TOKEN, then redeploy.");
+  }
+  if (response.status === 429) throw new ServiceError("Upstash Redis rate-limited the planner. Check usage in the Upstash console.");
+  if (!response.ok || data?.error || !data || !("result" in data)) {
+    throw new ServiceError(`Upstash Redis did not accept the ${command[0]} request (HTTP ${response.status}). Check the REST endpoint and database status.`);
+  }
   return data.result;
 }
 
@@ -87,7 +118,7 @@ export function importVillage(state: PlannerState, village: Village): PlannerSta
 export async function exclusively(action: () => Promise<Response>): Promise<Response> {
   const owner = randomUUID();
   const locked = await redis<string | null>("SET", lockKey, owner, "NX", "EX", 45);
-  if (!locked) return new Response("Try again shortly", { status: 503 });
+  if (!locked) return Response.json({ error: "The planner is processing another request. Try again shortly." }, { status: 503 });
   try {
     return await action();
   } finally {

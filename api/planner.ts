@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { parseVillage, plan, type Village } from "../src/planner.ts";
-import { env, exclusively, importVillage, loadState, matches, saveState, sendMessage } from "../src/services.ts";
+import { env, exclusively, httpsUrl, importVillage, loadState, matches, saveState, sendMessage, ServiceError } from "../src/services.ts";
 import { registerServices, SetupError } from "../src/setup.ts";
 
 const cookieName = "__Host-coc-planner";
@@ -50,7 +50,7 @@ export default {
         });
       }
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-      if (request.headers.get("origin") !== new URL(env("PLANNER_URL")).origin) {
+      if (request.headers.get("origin") !== httpsUrl("PLANNER_URL").origin) {
         return json({ error: "Open the planner using its production URL." }, 403);
       }
       if (!request.headers.get("content-type")?.startsWith("application/json")) {
@@ -68,7 +68,9 @@ export default {
       }
       if (body.action === "login") {
         const code = env("TELEGRAM_PAIRING_CODE");
-        if (!/^[\w-]{32,64}$/.test(code)) return json({ error: "Set a random pairing code in Vercel first." }, 503);
+        if (!/^[\w-]{32,64}$/.test(code)) {
+          return json({ error: "TELEGRAM_PAIRING_CODE in Vercel must contain 32–64 letters, digits, hyphens, or underscores. Save the new value and redeploy." }, 503);
+        }
         return typeof body.code === "string" && matches(body.code, code)
           ? startSession() : json({ error: "That pairing code didn’t match." }, 401);
       }
@@ -112,6 +114,7 @@ export default {
       return json({ error: "Unknown action." }, 400);
     } catch (error) {
       if (error instanceof SetupError) return json({ error: error.message }, 409);
+      if (error instanceof ServiceError) return json({ error: error.message }, 503);
       return json({ error: "The planner couldn’t reach a service. Check the Production variables in Vercel and try again." }, 503);
     }
   },

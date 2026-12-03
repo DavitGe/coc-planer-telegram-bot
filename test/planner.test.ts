@@ -139,6 +139,7 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
     }
   });
   let saved: string | null = null;
+  let redisRejected = false;
   const calls: string[] = [];
   context.mock.method(globalThis, "fetch", async (input: string | URL, init: RequestInit) => {
     const url = new URL(input);
@@ -153,6 +154,7 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
       return Response.json({ scheduleId: "coc-planner-reminders" });
     }
     assert.equal(url.host, "redis.example");
+    if (redisRejected) return Response.json({ error: "WRONGPASS invalid auth token" }, { status: 401 });
     const [command, key, value] = JSON.parse(String(init.body));
     if (command === "GET") return Response.json({ result: saved });
     if (command === "SET" && key.endsWith(":state")) saved = value;
@@ -172,6 +174,11 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
   const setCookie = login.headers.get("set-cookie") ?? "";
   assert.match(setCookie, /Secure; HttpOnly; SameSite=Strict/);
   const cookie = setCookie.split(";")[0];
+  redisRejected = true;
+  const rejected = await planner.fetch(new Request(url, { headers: { cookie } }));
+  assert.equal(rejected.status, 503);
+  assert.match((await rejected.json()).error, /UPSTASH_REDIS_REST_TOKEN/);
+  redisRejected = false;
   assert.equal((await post({ action: "activate" }, cookie, "https://other.example")).status, 403);
   assert.equal((await post({ action: "activate" }, cookie)).status, 200);
   assert.deepEqual(calls, ["getMe", "setWebhook", "schedule"]);

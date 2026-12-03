@@ -83,9 +83,15 @@ function render(state) {
 }
 
 async function refresh() {
-  const state = await api();
-  setSession(true);
-  render(state);
+  try {
+    const state = await api();
+    setSession(true);
+    render(state);
+    element("retry").hidden = true;
+  } catch (error) {
+    element("retry").hidden = !signedIn && !element("sign-in").hidden;
+    throw error;
+  }
 }
 
 function run(button, operation) {
@@ -107,6 +113,7 @@ const login = element("login-form");
 login.addEventListener("submit", run(login.querySelector("button"), async () => {
   await api({ action: "login", code: element("pairing-code").value.trim() });
   login.reset();
+  setSession(true);
   await refresh();
 }));
 
@@ -130,6 +137,7 @@ for (const [id, action] of [["activate", "activate"], ["test-message", "test"], 
     if (action === "logout") {
       setSession(false);
       importForm.reset();
+      element("retry").hidden = true;
       return;
     }
     await refresh();
@@ -141,6 +149,8 @@ check.addEventListener("click", run(check, async () => {
   await refresh();
   if (!element("pair-message").hidden) notify("The chat isn’t connected yet. Send the /start command in Telegram, then check again.");
 }));
+const retry = element("retry");
+retry.addEventListener("click", run(retry, refresh));
 
 try {
   await refresh();
