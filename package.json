@@ -1,0 +1,22 @@
+{
+  "name": "coc-telegram-planner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test",
+    "preview": "node scripts/preview.ts",
+    "setup": "node --env-file-if-exists=.env.local scripts/setup.ts"
+  },
+  "dependencies": {
+    "@upstash/qstash": "2.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
