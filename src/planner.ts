@@ -1,14 +1,14 @@
 import catalogData from "../data/catalog.json" with { type: "json" };
 
 type Category = "building" | "hero" | "trap" | "guardian";
-type CatalogItem = {
+export type CatalogItem = {
   name: string;
   category: Category;
   type: string;
   resource: string;
   levels: Record<string, readonly number[] | undefined>;
 };
-const catalog: Record<string, CatalogItem> = catalogData as Record<string, CatalogItem>;
+export const catalog: Record<string, CatalogItem> = catalogData as Record<string, CatalogItem>;
 const sections = ["buildings", "traps", "heroes", "guardians"] as const;
 const TOWN_HALL = 1000001;
 const HERO_HALL = 1000071;
@@ -17,7 +17,7 @@ const BUILDER_HUTS = new Set([1000015, 1000064]);
 const day = 86_400;
 const categoryPriority = ["Army", "hero", "Defense", "Resource", "guardian", "trap", "Worker"];
 
-type Entry = { data: number; lvl: number; count: number; timer: number };
+type Entry = { data: number; lvl: number; count: number; timer: number; gearedUp?: boolean };
 export type Village = { tag: string; timestamp: number; entries: Entry[] };
 export type ActiveUpgrade = { key: string; name: string; level: number; endsAt: number };
 type Suggestion = {
@@ -59,7 +59,7 @@ export function parseVillage(raw: string, now = Math.floor(Date.now() / 1_000)):
       if (!integer(timer, 0, 90 * day) || !integer(count, 1, 1_000)) {
         throw new Error(`Invalid ${section} timer or quantity.`);
       }
-      entries.push({ data: row.data, lvl: row.lvl, count, timer });
+      entries.push({ data: row.data, lvl: row.lvl, count, timer, gearedUp: Boolean(row.gear_up) });
     }
   }
   if (!entries.some(entry => entry.data === TOWN_HALL)) throw new Error("Home Village Town Hall is missing.");

@@ -42,6 +42,86 @@
         <div id="builders" class="builder-count" hidden></div>
       </section>
 
+      <section class="panel timeline-panel" id="timeline">
+        <div class="timeline-heading">
+          <div>
+            <h2>Builder timeline</h2>
+            <p id="timeline-hint">Drag an upgrade onto a builder and a date. Click any upgrade to edit the exact time.</p>
+          </div>
+          <div class="pass-window">
+            <strong>Gold Pass</strong>
+            <span id="season-dates">Checking season dates…</span>
+            <a id="season-source" hidden target="_blank" rel="noopener noreferrer"></a>
+          </div>
+        </div>
+        <div id="timeline-controls" hidden>
+          <div class="timeline-toolbar">
+            <label>Builder boost
+              <select id="builder-boost">
+                <option value="0">0% · Standard</option>
+                <option value="10">10% reduction</option>
+                <option value="15">15% reduction</option>
+                <option value="20">20% reduction</option>
+              </select>
+            </label>
+            <p class="caption">Applies the selected rate to planned costs and times. Imported timers stay as exported.</p>
+            <label>Visible range
+              <select id="timeline-range"><option value="14">14 days</option><option value="30" selected>30 days</option><option value="60">60 days</option></select>
+            </label>
+          </div>
+          <div class="timeline-layout">
+            <aside class="upgrade-list" aria-label="Upgrade catalog">
+              <h3>Upgrade catalog</h3>
+              <label for="upgrade-search">Search</label>
+              <input id="upgrade-search" type="search" placeholder="Building, hero, or trap">
+              <div class="filters">
+                <label>Category<select id="upgrade-category"><option value="">All categories</option></select></label>
+                <label>Resource<select id="upgrade-resource"><option value="">All resources</option></select></label>
+              </div>
+              <label class="checkbox"><input id="ready-upgrades" type="checkbox"> Available now only</label>
+              <p id="catalog-empty" class="caption" hidden>No upgrades match these filters.</p>
+              <div id="upgrade-options"></div>
+            </aside>
+            <div class="timeline-main">
+              <div class="timeline-navigation">
+                <div class="actions">
+                  <button id="timeline-prev" class="quiet" type="button">Earlier</button>
+                  <button id="timeline-today" class="quiet" type="button">Today</button>
+                  <button id="timeline-next" class="quiet" type="button">Later</button>
+                  <input id="timeline-jump" type="date" aria-label="Go to a timeline date">
+                </div>
+                <span id="timeline-date-range"></span>
+              </div>
+              <div class="timeline-scroll" tabindex="0" aria-label="Scrollable builder calendar">
+                <div id="timeline-grid"></div>
+              </div>
+              <p id="timeline-conflicts" class="caption" role="status"></p>
+              <details id="planned-list">
+                <summary>All planned upgrades</summary>
+                <ul id="planned-items" class="rows"></ul>
+              </details>
+            </div>
+          </div>
+          <p id="timeline-message" role="status" class="caption"></p>
+        </div>
+      </section>
+      <dialog id="upgrade-editor">
+        <form id="upgrade-editor-form">
+          <h2 id="upgrade-editor-title">Schedule upgrade</h2>
+          <p id="upgrade-editor-duration"></p>
+          <label for="upgrade-builder">Builder</label>
+          <select id="upgrade-builder" required></select>
+          <label for="upgrade-start">Start time in Tbilisi</label>
+          <input id="upgrade-start" type="datetime-local" required>
+          <p id="upgrade-editor-issues"></p>
+          <div class="actions">
+            <button type="submit">Save upgrade</button>
+            <button id="remove-upgrade" class="quiet" type="button" hidden>Remove</button>
+            <button id="cancel-upgrade" class="quiet" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
       <div class="columns">
         <section class="panel">
           <h2>Upgrades in progress</h2>

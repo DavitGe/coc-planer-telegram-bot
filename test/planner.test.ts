@@ -5,6 +5,7 @@ import telegram from "../api/telegram.ts";
 import reminders from "../api/reminders.ts";
 import planner from "../api/planner.ts";
 import { describePlan, parseVillage, plan } from "../src/planner.ts";
+import { emptySchedule, timeline } from "../src/timeline.ts";
 
 function exportAt(timestamp: number) {
   return JSON.stringify({
@@ -30,6 +31,41 @@ test("import uses export time, grouped counts and ongoing building timers", () =
   assert.equal(plan(village, timestamp).active[0]?.endsAt, timestamp + 120);
   assert.equal(plan(village, timestamp + 120).freeBuilders, 6);
   assert.match(describePlan(village, timestamp), /Hero Hall → L12 · 23,500,000 Elixir/);
+});
+
+test("the timeline applies boosts, shows overlaps, and checks a TH19 merge", () => {
+  const timestamp = 1_796_299_954;
+  const raw = JSON.parse(exportAt(timestamp));
+  raw.buildings.push({ data: 1000009, lvl: 21 }, { data: 1000067, lvl: 7 });
+  const village = parseVillage(JSON.stringify(raw), timestamp);
+  const start = timestamp + 300;
+  const hallEnds = start + 1_123_200 * .8;
+  const scheduled = timeline(village, {
+    ...emptySchedule,
+    boost: 20,
+    jobs: [
+      { id: 1000001, copy: 1, level: 19, lane: 1, start },
+      { id: 1000108, copy: 1, level: 1, lane: 2, start: hallEnds },
+      { id: 1000107, copy: 1, level: 1, lane: 3, start: hallEnds - 60 },
+      { id: 1000107, copy: 2, level: 1, lane: 2, start: hallEnds + 60 },
+    ],
+  }, timestamp);
+  const hall = scheduled.jobs.find(job => job.id === 1000001)!;
+  assert.equal(hall.end, hallEnds);
+  assert.equal(hall.cost, 21_600_000);
+  assert.equal(scheduled.active[0]?.endsAt, timestamp + 120);
+  assert.ok(scheduled.options.some(option => option.id === 1000106));
+  assert.ok(scheduled.jobs.find(job => job.id === 1000108)?.issues.includes("Builder timeline overlaps"));
+  assert.ok(scheduled.jobs.find(job => job.id === 1000107 && job.copy === 1)?.issues.includes("Requires Town Hall 19"));
+  const merge = timeline(village, {
+    ...emptySchedule,
+    boost: 20,
+    jobs: [{ id: 1000001, copy: 1, level: 19, lane: 1, start },
+      { id: 1000108, copy: 1, level: 1, lane: 2, start: hallEnds },
+      { id: 1000108, copy: 2, level: 1, lane: 3, start: hallEnds + 60 }],
+  }, timestamp);
+  assert.deepEqual(merge.jobs[1]?.issues, []);
+  assert.ok(merge.jobs[2]?.issues.some(issue => issue.includes("Merge requires")));
 });
 
 test("private pairing, import, and signed scheduler retries", async context => {
@@ -193,5 +229,14 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
   const state = await response.json();
   assert.equal(state.telegramConnected, true);
   assert.equal(state.village.townHall, 18);
+  const savedTimeline = await post({ action: "save-timeline", schedule: {
+    boost: 15, jobs: [{ id: 1000000, copy: 1, level: 13, lane: 2, start: Math.ceil(Date.now() / 1_000) + 600 }], revision: 0,
+  } }, cookie);
+  assert.equal(savedTimeline.status, 200);
+  const savedData = await savedTimeline.json();
+  assert.equal(savedData.schedule.revision, 1);
+  const loadedTimeline = await planner.fetch(new Request(`${url}?view=timeline`, { headers: { cookie } }));
+  assert.equal((await loadedTimeline.json()).schedule.boost, 15);
+  assert.equal((await post({ action: "save-timeline", schedule: emptySchedule }, cookie)).status, 409);
   assert.equal((await post({ action: "test" }, cookie)).status, 200);
 });

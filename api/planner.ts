@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { parseVillage, plan, type Village } from "../src/planner.ts";
 import { env, exclusively, httpsUrl, importVillage, loadState, matches, saveState, sendMessage, ServiceError } from "../src/services.ts";
 import { registerServices, SetupError } from "../src/setup.ts";
+import { emptySchedule, readSchedule, timeline } from "../src/timeline.ts";
 
 const cookieName = "__Host-coc-planner";
 const cookieSettings = "Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -38,6 +39,10 @@ export default {
       if (request.method === "GET") {
         if (!authenticated(request)) return json({ error: "Sign in with your pairing code." }, 401);
         const state = await loadState();
+        const schedule = state?.schedule ?? emptySchedule;
+        if (new URL(request.url).searchParams.get("view") === "timeline") {
+          return json({ schedule, view: state?.village && timeline(state.village, schedule) });
+        }
         return json({
           telegramConnected: Boolean(state?.chatId),
           configuredAt: state?.configuredAt,
@@ -59,7 +64,7 @@ export default {
       if (Number(request.headers.get("content-length")) > limit) return json({ error: "The export is too large." }, 413);
       const raw = await request.text();
       if (Buffer.byteLength(raw) > limit) return json({ error: "The export is too large." }, 413);
-      let body: { action?: string; code?: string; village?: string };
+      let body: { action?: string; code?: string; village?: string; schedule?: unknown };
       try {
         body = JSON.parse(raw);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
@@ -77,6 +82,25 @@ export default {
       if (!authenticated(request)) return json({ error: "Your session ended. Sign in again." }, 401);
       if (body.action === "logout") return json({ ok: true }, 200, `${cookieName}=; ${cookieSettings}; Max-Age=0`);
 
+      if (body.action === "save-timeline") {
+        let schedule;
+        try {
+          schedule = readSchedule(body.schedule);
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : "Invalid timeline." }, 400);
+        }
+        return await exclusively(async () => {
+          const state = await loadState();
+          if (!state?.village) return json({ error: "Import a Home Village to start planning." }, 409);
+          if (schedule.revision !== (state.schedule?.revision ?? 0)) {
+            return json({ error: "The timeline changed in another tab. Reload it and try again." }, 409);
+          }
+          const saved = { ...schedule, revision: schedule.revision + 1 };
+          const view = timeline(state.village, saved);
+          await saveState({ ...state, schedule: saved });
+          return json({ schedule: saved, view });
+        });
+      }
       if (body.action === "import") {
         let village: Village;
         try {

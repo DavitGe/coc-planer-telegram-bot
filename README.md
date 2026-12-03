@@ -2,6 +2,12 @@
 
 A private, single-village website and Telegram bot for `@cocPlannerBot`. Sign in with your pairing code to import an in-game export, review the upgrade plan, and activate reminders from the website. You can also send an export to the bot and view the plan with `/plan`.
 
+The builder timeline saves a manual plan across sessions. Drag catalog entries or scheduled cards between builder lanes and dates. Click a card to set its exact start time, move it with a keyboard or on mobile, or remove it. Filter the Home Village catalog by category, currency, search, or current availability. Review highlighted overlaps and unmet level or merge requirements before starting work in-game. Imported timers are shown as fixed reservations; the game export gives the timers without assigning named builder lanes.
+
+The 0%, 10%, 15%, and 20% Builder Boost settings recalculate planned costs and durations as a scenario. The chosen rate applies to the whole plan, including starts after the current season. Set it to match the boost you expect to have unlocked. Live reminders continue to use the timers in your latest export. The timeline covers Home Village buildings, traps, heroes, and guardians. Lab research, walls, equipment, and Builder Base are outside the timeline.
+
+Gold Pass dates use the December 2026 [Supercell announcement](https://supercell.com/en/games/clashofclans/blog/news/the-winter-hunt-has-begun/) and otherwise show a labeled monthly estimate. Set the optional Production `COC_API_TOKEN` to use the [Clash of Clans API](https://developer.clashofclans.com/#/documentation) for exact current season timestamps whenever the server can reach it with that token. The season endpoint returns dates, and the builder boost remains a manual selection.
+
 The bot uses the export timestamp and remaining timers for estimated finishes. A reminder includes upgrades that were underway in the latest export and have since reached their expected end time. Send a fresh export after you start or accelerate an upgrade. The shortlist rotates through army, hero, and defense categories when available and favors longer upgrades within each category. Prices exclude discounts and depend on having enough loot. Only existing Home Village items are suggested. Times are shown in Asia/Tbilisi.
 
 ## Local checks

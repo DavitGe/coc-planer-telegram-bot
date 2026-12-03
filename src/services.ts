@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { activeUpgrades, type Village } from "./planner.ts";
+import type { Schedule } from "./timeline.ts";
 
 export class ServiceError extends Error {}
 
@@ -90,7 +91,7 @@ async function redis<T>(...command: (string | number)[]): Promise<T> {
   return data.result;
 }
 
-export type PlannerState = { chatId?: number; village?: Village; sent: string[]; configuredAt?: number };
+export type PlannerState = { chatId?: number; village?: Village; sent: string[]; configuredAt?: number; schedule?: Schedule };
 const stateKey = "coc-planner:v1:state";
 const lockKey = "coc-planner:v1:lock";
 

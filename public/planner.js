@@ -1,3 +1,5 @@
+import { refreshTimeline } from "./timeline.js";
+
 const element = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Tbilisi", dateStyle: "medium", timeStyle: "short",
@@ -18,8 +20,8 @@ function setSession(active) {
   element("sign-out").hidden = !active;
 }
 
-async function api(body) {
-  const response = await fetch("/api/planner", body ? {
+async function api(body, view) {
+  const response = await fetch(view === "timeline" ? "/api/planner?view=timeline" : "/api/planner", body ? {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -88,6 +90,7 @@ async function refresh() {
     setSession(true);
     render(state);
     element("retry").hidden = true;
+    void refreshTimeline(api, Boolean(state.village));
   } catch (error) {
     element("retry").hidden = !signedIn && !element("sign-in").hidden;
     throw error;
