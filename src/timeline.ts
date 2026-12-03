@@ -45,7 +45,7 @@ function allowedCopies(id: number, hall: number) {
 type Copy = { copy: number; level: number; endsAt: number; gearedUp: boolean };
 type Planned = Job & { end: number; issues: string[]; cost: number };
 
-export function timeline(village: Village, schedule: Schedule, now = Math.floor(Date.now() / 1_000)) {
+export function timeline(village: Village, schedule: Schedule, now = Math.floor(Date.now() / 1_000), includeOptions = true) {
   const summary = plan(village, now);
   const instances = new Map<number, Copy[]>();
   for (const entry of [...village.entries].sort((a, b) => a.lvl - b.lvl || a.timer - b.timer)) {
@@ -142,6 +142,8 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
     reserved.push(job);
   }
 
+  if (!includeOptions) return { jobs, active, options: [], builders: summary.builders, catalog };
+
   const booked = new Set(jobs.map(jobKey));
   const options = Object.entries(catalog).flatMap(([key, item]) => {
     if (["Wall", "Helper", "Worker2"].includes(item.type)) return [];
@@ -165,4 +167,38 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
     }).flatMap(entry => entry ? [entry] : []);
   }).sort((a, b) => a.name.localeCompare(b.name) || a.copy - b.copy);
   return { jobs, active, options, builders: summary.builders, catalog };
+}
+
+export function queueUpgrade(village: Village, schedule: Schedule, selection: unknown, now = Math.floor(Date.now() / 1_000)) {
+  if (!selection || typeof selection !== "object") throw new Error("Choose an upgrade first.");
+  const { id, copy, level } = selection as Pick<Job, "id" | "copy" | "level">;
+  const earliest = Math.ceil(now / 60) * 60;
+  const upgrade = { id, copy, level };
+  readSchedule({ ...schedule, jobs: [...schedule.jobs, { ...upgrade, lane: 1, start: earliest }] });
+  const existing = timeline(village, schedule, now, false);
+  if (!existing.builders) throw new Error("The latest export doesn’t contain a usable builder.");
+
+  const lanes = Array.from({ length: Math.min(6, existing.builders) }, (_, index) => {
+    const lane = index + 1;
+    const tail = Math.max(earliest,
+      ...existing.active.filter(job => job.lane === lane).map(job => job.endsAt),
+      ...existing.jobs.filter(job => job.lane === lane).map(job => job.end));
+    return { lane, tail };
+  }).sort((a, b) => a.tail - b.tail || a.lane - b.lane);
+  const { lane, tail } = lanes[0];
+  // Eligibility can change when the same building, an unlock, or a merge source finishes.
+  const dependencies = new Set([id, townHall, heroHall, guardianShrine,
+    ...(merges[`${id}:${level}`] ?? []).map(([source]) => Number(source))]);
+  const starts = [...new Set([tail, ...existing.active.map(job => job.endsAt),
+    ...existing.jobs.filter(job => dependencies.has(job.id)).map(job => job.end)])]
+    .filter(start => start >= tail).sort((a, b) => a - b);
+  let issues: string[] = [];
+  for (const start of starts) {
+    const job = { ...upgrade, lane, start };
+    const updated = { ...schedule, jobs: [...schedule.jobs, job] };
+    const evaluated = timeline(village, updated, now, false).jobs.find(task => jobKey(task) === jobKey(job))!;
+    if (!evaluated.issues.length) return job;
+    issues = evaluated.issues;
+  }
+  throw new Error(issues.length ? `Can’t queue this upgrade yet. ${issues.join(". ")}.` : "No builder can queue this upgrade.");
 }

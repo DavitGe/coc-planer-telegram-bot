@@ -5,7 +5,7 @@ import telegram from "../api/telegram.ts";
 import reminders from "../api/reminders.ts";
 import planner from "../api/planner.ts";
 import { describePlan, parseVillage, plan } from "../src/planner.ts";
-import { emptySchedule, timeline } from "../src/timeline.ts";
+import { emptySchedule, queueUpgrade, timeline } from "../src/timeline.ts";
 
 function exportAt(timestamp: number) {
   return JSON.stringify({
@@ -66,6 +66,22 @@ test("the timeline applies boosts, shows overlaps, and checks a TH19 merge", () 
   }, timestamp);
   assert.deepEqual(merge.jobs[1]?.issues, []);
   assert.ok(merge.jobs[2]?.issues.some(issue => issue.includes("Merge requires")));
+});
+
+test("one-click scheduling uses the exact finish of the previous job", () => {
+  const timestamp = 1_796_299_954;
+  const raw = JSON.parse(exportAt(timestamp));
+  raw.buildings = raw.buildings.filter((building: { data: number }) => building.data !== 1000064);
+  raw.buildings.find((building: { data: number }) => building.data === 1000015).cnt = 1;
+  const village = parseVillage(JSON.stringify(raw), timestamp);
+  const first = queueUpgrade(village, emptySchedule, { id: 1000000, copy: 1, level: 13 }, timestamp);
+  assert.equal(first.lane, 1);
+  assert.equal(first.start, timestamp + 120);
+  const schedule = { ...emptySchedule, jobs: [first] };
+  const previous = timeline(village, schedule, timestamp).jobs[0];
+  const second = queueUpgrade(village, schedule, { id: 1000000, copy: 1, level: 14 }, timestamp);
+  assert.equal(second.start, previous.end);
+  assert.throws(() => queueUpgrade(village, schedule, { id: 1000107, copy: 1, level: 1 }, timestamp), /Town Hall 19/);
 });
 
 test("private pairing, import, and signed scheduler retries", async context => {
@@ -238,5 +254,10 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
   const loadedTimeline = await planner.fetch(new Request(`${url}?view=timeline`, { headers: { cookie } }));
   assert.equal((await loadedTimeline.json()).schedule.boost, 15);
   assert.equal((await post({ action: "save-timeline", schedule: emptySchedule }, cookie)).status, 409);
+  const queued = await post({ action: "queue-upgrade", upgrade: { id: 1000000, copy: 1, level: 14 } }, cookie);
+  assert.equal(queued.status, 200);
+  const queuedData = await queued.json();
+  assert.equal(queuedData.job.start, savedData.view.jobs[0].end);
+  assert.equal(queuedData.schedule.revision, 2);
   assert.equal((await post({ action: "test" }, cookie)).status, 200);
 });

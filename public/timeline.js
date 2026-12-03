@@ -2,7 +2,6 @@ const $ = id => document.getElementById(id);
 const day = 86_400;
 const zoneOffset = 4 * 3_600;
 const today = () => Math.floor((Date.now() / 1_000 + zoneOffset) / day) * day - zoneOffset;
-const now = () => Math.floor(Date.now() / 1_000);
 const keyOf = job => `${job.id}:${job.copy}:${job.level}`;
 const zone = "Asia/Tbilisi";
 const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short" });
@@ -78,7 +77,7 @@ function renderCatalog() {
     };
     updateDetail();
     levels.addEventListener("change", updateDetail);
-    button.addEventListener("click", () => openEditor(job()));
+    button.addEventListener("click", () => queueJob(job()));
     button.addEventListener("dragstart", event => startDrag(event, job()));
     card.append(name, levels, detail, button);
     return card;
@@ -108,9 +107,11 @@ function dropOn(track, lane, width) {
     event.preventDefault();
     const [id, copy, level] = event.dataTransfer.getData(transferType).split(":").map(Number);
     if (!data.view.catalog[id]?.levels[level] || !Number.isInteger(copy)) return;
+    const target = event.target.closest("[data-upgrade-end]");
+    if (target?.dataset.jobKey === keyOf({ id, copy, level })) return;
     const fromEdge = event.clientX - track.getBoundingClientRect().left;
     const unrounded = page + fromEdge / width * day - grabbedOffset;
-    const start = Math.max(page, Math.round(unrounded / 3_600) * 3_600);
+    const start = target ? Number(target.dataset.upgradeEnd) : Math.max(page, Math.round(unrounded / 3_600) * 3_600);
     putJob({ id, copy, level, lane, start });
   });
 }
@@ -150,10 +151,12 @@ function renderGrid() {
       const name = active ? item.name : data.view.catalog[item.id].name;
       const label = `${name} · L${item.level}`;
       const itemLabel = active ? node("span", label, "gantt-job booked") : node("button", label, "gantt-job");
+      itemLabel.dataset.upgradeEnd = String(end);
       itemLabel.title = `${label} · ${dateTime.format(item.start * 1_000)} to ${dateTime.format(end * 1_000)}`;
       itemLabel.style.left = `${(Math.max(item.start, page) - page) / day * width}px`;
       itemLabel.style.width = `${(Math.min(end, until) - Math.max(item.start, page)) / day * width}px`;
       if (!active) {
+        itemLabel.dataset.jobKey = keyOf(item);
         itemLabel.type = "button";
         itemLabel.draggable = true;
         if (item.issues.length) {
@@ -207,26 +210,39 @@ function openEditor(job) {
   editing = job;
   const item = data.view.catalog[job.id];
   const [cost, seconds] = item.levels[job.level];
-  const start = job.start ?? Math.max(page, Math.ceil(now() / 3_600) * 3_600);
   $("upgrade-editor-title").textContent = `${item.name}${job.copy > 1 ? ` #${job.copy}` : ""} · Level ${job.level}`;
   $("upgrade-editor-duration").textContent = `${duration(Math.ceil(seconds * (100 - data.schedule.boost) / 100))} · ${num.format(Math.ceil(cost * (100 - data.schedule.boost) / 100))} ${item.resource}`;
   $("upgrade-editor-issues").textContent = (job.issues ?? []).join(" · ");
-  fillSelect($("upgrade-builder"), Array.from({ length: Math.max(data.view.builders, job.lane ?? 1) },
+  fillSelect($("upgrade-builder"), Array.from({ length: Math.max(data.view.builders, job.lane) },
     (_, i) => [String(i + 1), `Builder ${i + 1}`]));
-  $("upgrade-builder").value = String(job.lane ?? 1);
-  $("upgrade-start").value = new Date((start + zoneOffset) * 1_000).toISOString().slice(0, 16);
-  $("remove-upgrade").hidden = job.start === undefined;
+  $("upgrade-builder").value = String(job.lane);
+  $("upgrade-start").value = new Date((job.start + zoneOffset) * 1_000).toISOString().slice(0, 16);
   $("upgrade-editor").showModal();
 }
 
-async function save(changes) {
+async function save(body) {
   if (pending) return;
   pending = true;
   message("Saving timeline…");
   try {
-    data = await request({ action: "save-timeline", schedule: { ...data.schedule, ...changes } });
+    const result = await request(body);
+    data = result;
+    const queued = result.job;
+    if (queued) {
+      const lastDay = page + Number($("timeline-range").value) * day;
+      if (queued.start < page || queued.start >= lastDay) {
+        page = Math.floor((queued.start + zoneOffset) / day) * day - zoneOffset;
+      }
+    }
     render();
-    message("Timeline saved.");
+    if (queued) {
+      const card = [...$("timeline-grid").querySelectorAll("[data-job-key]")]
+        .find(element => element.dataset.jobKey === keyOf(queued));
+      card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      message(`Added to Builder ${queued.lane} · ${dateTime.format(queued.start * 1_000)} Tbilisi time.`);
+    } else {
+      message("Timeline saved.");
+    }
   } catch (error) {
     render();
     message(error.message, true);
@@ -235,9 +251,17 @@ async function save(changes) {
   }
 }
 
+function saveChanges(changes) {
+  if (data) return save({ action: "save-timeline", schedule: { ...data.schedule, ...changes } });
+}
+
+function queueJob(upgrade) {
+  return save({ action: "queue-upgrade", upgrade });
+}
+
 function putJob(job) {
   const { id, copy, level, lane, start } = job;
-  return save({ jobs: [...data.schedule.jobs.filter(item => keyOf(item) !== keyOf(job)), { id, copy, level, lane, start }] });
+  return saveChanges({ jobs: [...data.schedule.jobs.filter(item => keyOf(item) !== keyOf(job)), { id, copy, level, lane, start }] });
 }
 
 async function loadSeason() {
@@ -261,7 +285,7 @@ export async function refreshTimeline(api, hasVillage) {
   if (!season) void loadSeason();
   if (!hasVillage) $("timeline-controls").hidden = true;
   $("timeline-hint").textContent = hasVillage
-    ? "Drag an upgrade onto a builder and a date. Click any upgrade to edit the exact time."
+    ? "Click Schedule upgrade to add it to the next available builder, or drop it onto a card to start as soon as that upgrade finishes."
     : "Import a Home Village below to start planning.";
   if (!hasVillage || pending) return;
   try {
@@ -279,7 +303,7 @@ export async function refreshTimeline(api, hasVillage) {
 for (const id of ["upgrade-search", "upgrade-category", "upgrade-resource", "ready-upgrades"]) {
   $(id).addEventListener("input", () => { if (data) renderCatalog(); });
 }
-$("builder-boost").addEventListener("change", () => save({ boost: Number($("builder-boost").value) }));
+$("builder-boost").addEventListener("change", () => saveChanges({ boost: Number($("builder-boost").value) }));
 $("timeline-range").addEventListener("change", () => { if (data) renderGrid(); });
 $("timeline-jump").addEventListener("change", () => {
   const stamp = Date.parse(`${$("timeline-jump").value}T00:00:00+04:00`) / 1_000;
@@ -304,5 +328,5 @@ $("upgrade-editor-form").addEventListener("submit", event => {
 $("cancel-upgrade").addEventListener("click", () => $("upgrade-editor").close());
 $("remove-upgrade").addEventListener("click", () => {
   $("upgrade-editor").close();
-  save({ jobs: data.schedule.jobs.filter(job => keyOf(job) !== keyOf(editing)) });
+  saveChanges({ jobs: data.schedule.jobs.filter(job => keyOf(job) !== keyOf(editing)) });
 });
