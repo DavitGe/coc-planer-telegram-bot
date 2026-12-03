@@ -43,6 +43,8 @@ button:disabled { opacity: .55; cursor: wait; }
 .notice { margin: 0 0 1rem; }
 .notice:empty { display: none; }
 .notice[data-error="true"] { color: #ffb7a6; }
+.inline-feedback { margin: .75rem 0 0; }
+#telegram-settings a { color: var(--action); }
 .rows { list-style: none; padding: 0; margin: .5rem 0 0; }
 .rows:empty { display: none; }
 .rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; padding: .65rem 0; border-bottom: 1px solid var(--line); }

@@ -150,16 +150,18 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Telegram reminders</h2>
-            <span id="telegram-status" class="status">Waiting for setup</span>
+            <span id="telegram-status" class="status">Checking setup…</span>
           </div>
           <p id="setup-message">Activate the reminder schedule, then connect your private Telegram chat.</p>
           <p id="pair-message" hidden>Open your bot and send <code>/start YOUR_PAIRING_CODE</code> using the same code you used to sign in here.</p>
+          <p id="telegram-settings" hidden><a href="https://vercel.com/davitges-projects/coc-planer-telegram-bot/settings/environment-variables" target="_blank" rel="noopener noreferrer">Open Vercel environment variables</a></p>
           <div class="actions">
             <button id="activate" type="button">Activate reminders</button>
             <a id="telegram-link" class="button quiet" href="https://t.me/cocPlannerBot" target="_blank" rel="noopener noreferrer" hidden>Open Telegram</a>
             <button id="check-connection" class="quiet" type="button" hidden>Check connection</button>
             <button id="test-message" class="quiet" type="button" hidden>Send test message</button>
           </div>
+          <p id="telegram-feedback" class="notice inline-feedback" role="status" aria-live="polite"></p>
         </section>
       </div>
     </div>

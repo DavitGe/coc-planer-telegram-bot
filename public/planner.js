@@ -13,6 +13,12 @@ function notify(message = "", error = false) {
   notice.dataset.error = String(error);
 }
 
+function notifyTelegram(message = "", error = false) {
+  const feedback = element("telegram-feedback");
+  feedback.textContent = message;
+  feedback.dataset.error = String(error);
+}
+
 function setSession(active) {
   signedIn = active;
   element("sign-in").hidden = active;
@@ -71,13 +77,17 @@ function render(state) {
   rows("suggestions-list", village?.suggestions ?? [], item => `${item.name} to level ${item.level}`,
     item => `${number.format(item.cost)} ${item.resource} · ${formatDuration(item.seconds)}`);
 
-  element("telegram-status").textContent = telegramConnected ? "Chat connected" : "Waiting for setup";
+  element("telegram-status").textContent = !qstashConfigured ? "QStash token missing"
+    : configuredAt && telegramConnected ? "Reminders active"
+      : configuredAt ? "Waiting for Telegram pairing" : "Ready to activate";
   element("setup-message").textContent = !qstashConfigured
-    ? "Add QSTASH_TOKEN to Production in Vercel and redeploy to enable activation here."
+    ? "Copy the API token from Upstash → QStash → Quickstart, add it as QSTASH_TOKEN in Vercel Production, and redeploy."
     : configuredAt ? "The schedule checks for completed timers every five minutes."
       : "Activate the reminder schedule, then connect your private Telegram chat.";
   element("activate").textContent = configuredAt ? "Register again" : "Activate reminders";
   element("activate").disabled = !qstashConfigured;
+  element("activate").dataset.setupBlocked = String(!qstashConfigured);
+  element("telegram-settings").hidden = qstashConfigured;
   element("telegram-link").hidden = !configuredAt && !telegramConnected;
   element("pair-message").hidden = !configuredAt || telegramConnected;
   element("check-connection").hidden = !configuredAt || telegramConnected;
@@ -97,17 +107,17 @@ async function refresh() {
   }
 }
 
-function run(button, operation) {
+function run(button, operation, feedback = notify, busyMessage = "") {
   return async event => {
     event.preventDefault();
     button.disabled = true;
-    notify();
+    feedback(busyMessage);
     try {
       await operation();
     } catch (error) {
-      notify(error.message, true);
+      feedback(error.message, true);
     } finally {
-      button.disabled = false;
+      button.disabled = button.dataset.setupBlocked === "true";
     }
   };
 }
@@ -144,14 +154,16 @@ for (const [id, action] of [["activate", "activate"], ["test-message", "test"], 
       return;
     }
     await refresh();
-    notify(result.message);
-  }));
+    notifyTelegram(result.message);
+  }, action === "logout" ? notify : notifyTelegram,
+  action === "activate" ? "Registering Telegram and the reminder schedule…" : action === "test" ? "Sending a test message…" : ""));
 }
 const check = element("check-connection");
 check.addEventListener("click", run(check, async () => {
   await refresh();
-  if (!element("pair-message").hidden) notify("The chat isn’t connected yet. Send the /start command in Telegram, then check again.");
-}));
+  if (!element("pair-message").hidden) notifyTelegram("The chat isn’t connected yet. Send the /start command in Telegram, then check again.");
+  else if (!element("test-message").hidden) notifyTelegram("Telegram is connected. You can send a test message now.");
+}, notifyTelegram, "Checking your Telegram connection…"));
 const retry = element("retry");
 retry.addEventListener("click", run(retry, refresh));
 

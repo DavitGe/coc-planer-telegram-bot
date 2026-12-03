@@ -46,7 +46,7 @@ export default {
         return json({
           telegramConnected: Boolean(state?.chatId),
           configuredAt: state?.configuredAt,
-          qstashConfigured: Boolean(process.env.QSTASH_TOKEN),
+          qstashConfigured: Boolean(process.env.QSTASH_TOKEN?.trim()),
           village: state?.village && {
             tag: state.village.tag,
             timestamp: state.village.timestamp,
