@@ -171,21 +171,22 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
 
 export function queueUpgrade(village: Village, schedule: Schedule, selection: unknown, now = Math.floor(Date.now() / 1_000)) {
   if (!selection || typeof selection !== "object") throw new Error("Choose an upgrade first.");
-  const { id, copy, level } = selection as Pick<Job, "id" | "copy" | "level">;
-  const earliest = Math.ceil(now / 60) * 60;
+  const { id, copy, level, lane: selectedLane } = selection as Pick<Job, "id" | "copy" | "level"> & { lane?: number };
   const upgrade = { id, copy, level };
-  readSchedule({ ...schedule, jobs: [...schedule.jobs, { ...upgrade, lane: 1, start: earliest }] });
+  readSchedule({ ...schedule, jobs: [...schedule.jobs, { ...upgrade, lane: 1, start: now }] });
   const existing = timeline(village, schedule, now, false);
   if (!existing.builders) throw new Error("The latest export doesn’t contain a usable builder.");
 
   const lanes = Array.from({ length: Math.min(6, existing.builders) }, (_, index) => {
     const lane = index + 1;
-    const tail = Math.max(earliest,
+    const tail = Math.max(now,
       ...existing.active.filter(job => job.lane === lane).map(job => job.endsAt),
       ...existing.jobs.filter(job => job.lane === lane).map(job => job.end));
     return { lane, tail };
   }).sort((a, b) => a.tail - b.tail || a.lane - b.lane);
-  const { lane, tail } = lanes[0];
+  const builder = selectedLane === undefined ? lanes[0] : lanes.find(({ lane }) => lane === selectedLane);
+  if (!builder) throw new Error("Choose a builder from your latest village export.");
+  const { lane, tail } = builder;
   // Eligibility can change when the same building, an unlock, or a merge source finishes.
   const dependencies = new Set([id, townHall, heroHall, guardianShrine,
     ...(merges[`${id}:${level}`] ?? []).map(([source]) => Number(source))]);

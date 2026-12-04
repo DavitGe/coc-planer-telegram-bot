@@ -16,6 +16,7 @@ let data;
 let pending = false;
 let page = today();
 let editing;
+let queueSelection;
 let grabbedOffset = 0;
 let season;
 let requestCount = 0;
@@ -77,7 +78,7 @@ function renderCatalog() {
     };
     updateDetail();
     levels.addEventListener("change", updateDetail);
-    button.addEventListener("click", () => queueJob(job()));
+    button.addEventListener("click", () => openQueue(job()));
     button.addEventListener("dragstart", event => startDrag(event, job()));
     card.append(name, levels, detail, button);
     return card;
@@ -255,8 +256,20 @@ function saveChanges(changes) {
   if (data) return save({ action: "save-timeline", schedule: { ...data.schedule, ...changes } });
 }
 
-function queueJob(upgrade) {
-  return save({ action: "queue-upgrade", upgrade });
+function openQueue(upgrade) {
+  if (pending) return;
+  const builders = Math.min(data.view.builders, 6);
+  if (!builders) {
+    message("Your village export doesn’t contain a builder.", true);
+    return;
+  }
+  queueSelection = upgrade;
+  const { name } = data.view.catalog[upgrade.id];
+  $("upgrade-queue-title").textContent = `${name} · Level ${upgrade.level}`;
+  const options = Array.from({ length: builders }, (_, i) => [String(i + 1), `Builder ${i + 1}`]);
+  fillSelect($("queue-builder"), [["", "Choose a builder"], ...options]);
+  $("queue-builder").value = "";
+  $("upgrade-queue").showModal();
 }
 
 function putJob(job) {
@@ -285,7 +298,7 @@ export async function refreshTimeline(api, hasVillage) {
   if (!season) void loadSeason();
   if (!hasVillage) $("timeline-controls").hidden = true;
   $("timeline-hint").textContent = hasVillage
-    ? "Click Schedule upgrade to add it to the next available builder, or drop it onto a card to start as soon as that upgrade finishes."
+    ? "Click Schedule upgrade to choose a builder. The upgrade starts after that builder’s last job."
     : "Import a Home Village below to start planning.";
   if (!hasVillage || pending) return;
   try {
@@ -318,6 +331,14 @@ for (const [id, direction] of [["timeline-prev", -1], ["timeline-today", 0], ["t
     renderGrid();
   });
 }
+$("upgrade-queue-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const lane = Number($("queue-builder").value);
+  if (!lane || !queueSelection) return;
+  $("upgrade-queue").close();
+  void save({ action: "queue-upgrade", upgrade: { ...queueSelection, lane } });
+});
+$("cancel-queue").addEventListener("click", () => $("upgrade-queue").close());
 $("upgrade-editor-form").addEventListener("submit", event => {
   event.preventDefault();
   const start = Date.parse(`${$("upgrade-start").value}+04:00`) / 1_000;

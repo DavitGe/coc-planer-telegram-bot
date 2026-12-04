@@ -83,6 +83,15 @@ test("one-click scheduling uses the exact finish of the previous job", () => {
   const second = queueUpgrade(village, schedule, { id: 1000000, copy: 1, level: 14 }, timestamp);
   assert.equal(second.start, previous.end);
   assert.throws(() => queueUpgrade(village, schedule, { id: 1000107, copy: 1, level: 1 }, timestamp), /Town Hall 19/);
+
+  const withSix = parseVillage(exportAt(timestamp), timestamp);
+  const busyOnTwo = { ...emptySchedule, jobs: [{ ...first, lane: 2 }] };
+  const chosen = queueUpgrade(withSix, busyOnTwo, { id: 1000000, copy: 2, level: 13, lane: 2 }, timestamp);
+  assert.equal(chosen.lane, 2);
+  assert.equal(chosen.start, previous.end);
+  const idle = queueUpgrade(withSix, busyOnTwo, { id: 1000000, copy: 2, level: 13, lane: 3 }, timestamp);
+  assert.equal(idle.start, timestamp);
+  assert.throws(() => queueUpgrade(withSix, busyOnTwo, { id: 1000000, copy: 2, level: 13, lane: 7 }, timestamp), /Choose a builder/);
 });
 
 test("loot follows Tbilisi calendar dates and uses discounted timeline costs", () => {
@@ -284,10 +293,11 @@ test("the hosted planner authenticates and preserves a web import when Telegram 
   const loadedTimeline = await planner.fetch(new Request(`${url}?view=timeline`, { headers: { cookie } }));
   assert.equal((await loadedTimeline.json()).schedule.boost, 15);
   assert.equal((await post({ action: "save-timeline", schedule: emptySchedule }, cookie)).status, 409);
-  const queued = await post({ action: "queue-upgrade", upgrade: { id: 1000000, copy: 1, level: 14 } }, cookie);
+  const queued = await post({ action: "queue-upgrade", upgrade: { id: 1000000, copy: 1, level: 14, lane: 3 } }, cookie);
   assert.equal(queued.status, 200);
   const queuedData = await queued.json();
   assert.equal(queuedData.job.start, savedData.view.jobs[0].end);
+  assert.equal(queuedData.job.lane, 3);
   assert.equal(queuedData.schedule.revision, 2);
   assert.equal((await post({ action: "test" }, cookie)).status, 200);
 });

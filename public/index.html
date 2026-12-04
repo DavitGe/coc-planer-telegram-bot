@@ -46,7 +46,7 @@
         <div class="timeline-heading">
           <div>
             <h2>Builder timeline</h2>
-            <p id="timeline-hint">Click Schedule upgrade to add it to the next available builder, or drop it onto a card to start as soon as that upgrade finishes.</p>
+            <p id="timeline-hint">Click Schedule upgrade to choose a builder. The upgrade starts after that builder’s last job.</p>
           </div>
           <div class="pass-window">
             <strong>Gold Pass</strong>
@@ -105,6 +105,17 @@
           </div>
         </div>
       </section>
+      <dialog id="upgrade-queue" aria-labelledby="upgrade-queue-title">
+        <form id="upgrade-queue-form">
+          <h2 id="upgrade-queue-title">Schedule upgrade</h2>
+          <label for="queue-builder">Builder</label>
+          <select id="queue-builder" required></select>
+          <div class="actions">
+            <button type="submit">Add to queue</button>
+            <button id="cancel-queue" class="quiet" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="upgrade-editor">
         <form id="upgrade-editor-form">
           <h2 id="upgrade-editor-title">Schedule upgrade</h2>
