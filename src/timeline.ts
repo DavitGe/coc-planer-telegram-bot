@@ -44,8 +44,10 @@ function allowedCopies(id: number, hall: number) {
 
 type Copy = { copy: number; level: number; endsAt: number; gearedUp: boolean };
 type Planned = Job & { end: number; issues: string[]; cost: number };
+type Timing = { fixedUntil: number; after: Set<string> };
 
-export function timeline(village: Village, schedule: Schedule, now = Math.floor(Date.now() / 1_000), includeOptions = true) {
+export function timeline(village: Village, schedule: Schedule, now = Math.floor(Date.now() / 1_000),
+  includeOptions = true, timing?: Map<string, Timing>) {
   const summary = plan(village, now);
   const instances = new Map<number, Copy[]>();
   for (const entry of [...village.entries].sort((a, b) => a.lvl - b.lvl || a.timer - b.timer)) {
@@ -111,6 +113,26 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
       job.issues.push(`Requires this building at level ${job.level - 1}`);
     }
 
+    const dependencies: Timing | undefined = timing && { fixedUntil: instance?.endsAt ?? 0, after: new Set() };
+    function recordRequirement(id: number, copy: number, level: number) {
+      if (!dependencies || level <= 0) return;
+      const imported = instances.get(id)?.[copy - 1];
+      if (imported && imported.level >= level && imported.endsAt <= job.start) {
+        dependencies.fixedUntil = Math.max(dependencies.fixedUntil, imported.endsAt);
+      } else {
+        const predecessor = reserved.find(task => task.id === id && task.copy === copy
+          && task.level === level && task.end <= job.start && task.issues.length === 0);
+        if (predecessor) dependencies.after.add(jobKey(predecessor));
+      }
+    }
+    if (dependencies) {
+      recordRequirement(job.id, job.copy, job.level - 1);
+      recordRequirement(townHall, 1, requiredTownHall);
+      recordRequirement(heroHall, 1, requiredHeroHall);
+      if (catalog[job.id].category === "guardian" && hall >= 19) recordRequirement(guardianShrine, 1, 1);
+      timing?.set(jobKey(job), dependencies);
+    }
+
     if (job.end > job.start) {
       if (active.some(item => item.lane === job.lane && item.endsAt > job.start)) job.issues.push("Builder is already busy");
       for (const previous of reserved) {
@@ -133,7 +155,10 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
           && !reserved.some(task => task.id === source && task.copy === number && task.end > job.start);
       });
       if (!copy) job.issues.push(`Merge requires ${catalog[source]?.name ?? "source building"} level ${level}${geared ? " (geared up)" : ""}`);
-      else used.push(`${source}:${copy}`);
+      else {
+        used.push(`${source}:${copy}`);
+        recordRequirement(source, copy, level);
+      }
     }
     job.issues = [...new Set(job.issues)];
     if (job.issues.length === 0) {
@@ -167,6 +192,32 @@ export function timeline(village: Village, schedule: Schedule, now = Math.floor(
     }).flatMap(entry => entry ? [entry] : []);
   }).sort((a, b) => a.name.localeCompare(b.name) || a.copy - b.copy);
   return { jobs, active, options, builders: summary.builders, catalog };
+}
+
+export function reflowBoost(village: Village, schedule: Schedule, boost: number, now = Math.floor(Date.now() / 1_000)): Schedule {
+  if (schedule.boost === boost) return schedule;
+  const requirements = new Map<string, Timing>();
+  const { jobs, active } = timeline(village, schedule, now, false, requirements);
+  const builderEnd = new Map(active.map(job => [job.lane, job.endsAt]));
+  const previousFinish = new Map(jobs.map(job => [jobKey(job), job.end]));
+  const finish = new Map<string, number>();
+  const updated = jobs.map(job => {
+    const key = jobKey(job);
+    const requirement = requirements.get(key);
+    const laneEnd = builderEnd.get(job.lane);
+    const dependencies = [...(requirement?.after ?? [])];
+    // Keep an idle lane's first start unless it was scheduled directly after a prerequisite.
+    const followsDependency = dependencies.some(earlier => previousFinish.get(earlier) === job.start);
+    const anchor = laneEnd ?? (followsDependency ? now : job.start);
+    const start = job.start < now ? job.start : Math.max(now, anchor,
+      requirement?.fixedUntil ?? 0, ...dependencies.map(earlier => finish.get(earlier) ?? 0));
+    const [, seconds] = catalog[job.id].levels[job.level]!;
+    const end = start + Math.ceil(seconds * ((100 - boost) / 100));
+    builderEnd.set(job.lane, Math.max(laneEnd ?? 0, end));
+    finish.set(key, end);
+    return { id: job.id, copy: job.copy, level: job.level, lane: job.lane, start };
+  });
+  return { ...schedule, boost, jobs: updated };
 }
 
 export function queueUpgrade(village: Village, schedule: Schedule, selection: unknown, now = Math.floor(Date.now() / 1_000)) {

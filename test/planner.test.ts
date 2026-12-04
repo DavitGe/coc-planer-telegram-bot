@@ -6,7 +6,7 @@ import reminders from "../api/reminders.ts";
 import planner from "../api/planner.ts";
 import { describePlan, parseVillage, plan } from "../src/planner.ts";
 import { describeLoot, dueLootDay } from "../src/loot.ts";
-import { emptySchedule, queueUpgrade, timeline } from "../src/timeline.ts";
+import { emptySchedule, queueUpgrade, reflowBoost, timeline } from "../src/timeline.ts";
 
 function exportAt(timestamp: number) {
   return JSON.stringify({
@@ -92,6 +92,36 @@ test("one-click scheduling uses the exact finish of the previous job", () => {
   const idle = queueUpgrade(withSix, busyOnTwo, { id: 1000000, copy: 2, level: 13, lane: 3 }, timestamp);
   assert.equal(idle.start, timestamp);
   assert.throws(() => queueUpgrade(withSix, busyOnTwo, { id: 1000000, copy: 2, level: 13, lane: 7 }, timestamp), /Choose a builder/);
+});
+
+test("boost changes close builder gaps and move dependent upgrades across lanes", () => {
+  const now = 1_796_299_954;
+  const village = parseVillage(exportAt(now), now);
+  const hallStart = now + 600;
+  const oldHallFinish = hallStart + 1_123_200;
+  const schedule = { ...emptySchedule, jobs: [
+    { id: 1000000, copy: 1, level: 13, lane: 1, start: now + 300 },
+    { id: 1000000, copy: 1, level: 14, lane: 1, start: now + 604_800 + 600 },
+    { id: 1000001, copy: 1, level: 19, lane: 2, start: hallStart },
+    { id: 1000107, copy: 1, level: 1, lane: 3, start: oldHallFinish },
+  ] };
+  const boosted = reflowBoost(village, schedule, 20, now);
+  const updated = timeline(village, boosted, now);
+  const builderOne = updated.jobs.filter(job => job.lane === 1);
+  assert.equal(builderOne[0].start, now + 120);
+  assert.equal(builderOne[1].start, builderOne[0].end);
+  assert.equal(updated.active[0].endsAt, now + 120);
+  const hall = updated.jobs.find(job => job.id === 1000001)!;
+  const spiky = updated.jobs.find(job => job.id === 1000107)!;
+  assert.equal(hall.start, hallStart);
+  assert.equal(spiky.start, hall.end);
+  assert.ok(spiky.start < oldHallFinish);
+  assert.deepEqual(spiky.issues, []);
+
+  const slower = timeline(village, reflowBoost(village, boosted, 0, now), now);
+  const slowerOne = slower.jobs.filter(job => job.lane === 1);
+  assert.equal(slowerOne[1].start, slowerOne[0].end);
+  assert.equal(slower.jobs.find(job => job.id === 1000107)?.start, oldHallFinish);
 });
 
 test("loot follows Tbilisi calendar dates and uses discounted timeline costs", () => {

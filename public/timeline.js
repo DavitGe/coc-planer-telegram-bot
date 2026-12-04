@@ -224,6 +224,7 @@ function openEditor(job) {
 async function save(body) {
   if (pending) return;
   pending = true;
+  const boostChanged = body.action === "save-timeline" && body.schedule.boost !== data.schedule.boost;
   message("Saving timeline…");
   try {
     const result = await request(body);
@@ -242,7 +243,7 @@ async function save(body) {
       card?.scrollIntoView({ block: "nearest", inline: "nearest" });
       message(`Added to Builder ${queued.lane} · ${dateTime.format(queued.start * 1_000)} Tbilisi time.`);
     } else {
-      message("Timeline saved.");
+      message(boostChanged ? "Builder Boost applied. Builder queues rescheduled." : "Timeline saved.");
     }
   } catch (error) {
     render();

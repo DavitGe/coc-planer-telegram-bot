@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { parseVillage, plan, type Village } from "../src/planner.ts";
 import { env, exclusively, httpsUrl, importVillage, loadState, matches, saveState, sendMessage, ServiceError } from "../src/services.ts";
 import { registerServices, SetupError } from "../src/setup.ts";
-import { emptySchedule, queueUpgrade, readSchedule, timeline } from "../src/timeline.ts";
+import { emptySchedule, queueUpgrade, readSchedule, reflowBoost, timeline } from "../src/timeline.ts";
 
 const cookieName = "__Host-coc-planner";
 const cookieSettings = "Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -112,11 +112,19 @@ export default {
         return await exclusively(async () => {
           const state = await loadState();
           if (!state?.village) return json({ error: "Import a Home Village to start planning." }, 409);
-          if (schedule.revision !== (state.schedule?.revision ?? 0)) {
+          const previous = state.schedule ?? emptySchedule;
+          if (schedule.revision !== previous.revision) {
             return json({ error: "The timeline changed in another tab. Reload it and try again." }, 409);
           }
-          const saved = { ...schedule, revision: schedule.revision + 1 };
-          const view = timeline(state.village, saved);
+          const now = Math.floor(Date.now() / 1_000);
+          const adjusted = reflowBoost(state.village, { ...schedule, boost: previous.boost }, schedule.boost, now);
+          try {
+            readSchedule(adjusted);
+          } catch {
+            return json({ error: "These changes would move an upgrade outside the supported planning range." }, 409);
+          }
+          const saved = { ...adjusted, revision: schedule.revision + 1 };
+          const view = timeline(state.village, saved, now);
           await saveState({ ...state, schedule: saved });
           return json({ schedule: saved, view });
         });
