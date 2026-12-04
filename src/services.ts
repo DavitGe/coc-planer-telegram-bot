@@ -91,7 +91,9 @@ async function redis<T>(...command: (string | number)[]): Promise<T> {
   return data.result;
 }
 
-export type PlannerState = { chatId?: number; village?: Village; sent: string[]; configuredAt?: number; schedule?: Schedule };
+export type PlannerState = {
+  chatId?: number; village?: Village; sent: string[]; configuredAt?: number; schedule?: Schedule; lootSentDay?: string;
+};
 const stateKey = "coc-planner:v1:state";
 const lockKey = "coc-planner:v1:lock";
 

@@ -82,7 +82,7 @@ function render(state) {
       : configuredAt ? "Waiting for Telegram pairing" : "Ready to activate";
   element("setup-message").textContent = !qstashConfigured
     ? "Copy the API token from Upstash → QStash → Quickstart, add it as QSTASH_TOKEN in Vercel Production, and redeploy."
-    : configuredAt ? "The schedule checks for completed timers every five minutes."
+    : configuredAt ? "Builder timers are checked every five minutes. Loot Planner arrives daily at 1:00 PM Tbilisi time."
       : "Activate the reminder schedule, then connect your private Telegram chat.";
   element("activate").textContent = configuredAt ? "Register again" : "Activate reminders";
   element("activate").disabled = !qstashConfigured;

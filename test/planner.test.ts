@@ -5,6 +5,7 @@ import telegram from "../api/telegram.ts";
 import reminders from "../api/reminders.ts";
 import planner from "../api/planner.ts";
 import { describePlan, parseVillage, plan } from "../src/planner.ts";
+import { describeLoot, dueLootDay } from "../src/loot.ts";
 import { emptySchedule, queueUpgrade, timeline } from "../src/timeline.ts";
 
 function exportAt(timestamp: number) {
@@ -84,6 +85,23 @@ test("one-click scheduling uses the exact finish of the previous job", () => {
   assert.throws(() => queueUpgrade(village, schedule, { id: 1000107, copy: 1, level: 1 }, timestamp), /Town Hall 19/);
 });
 
+test("loot follows Tbilisi calendar dates and uses discounted timeline costs", () => {
+  const now = Date.parse("2026-12-04T09:00:00Z") / 1_000;
+  const village = parseVillage(exportAt(now - 3_600), now);
+  const at = (time: string) => Date.parse(time) / 1_000;
+  const message = describeLoot(village, { ...emptySchedule, boost: 20, jobs: [
+    { id: 1000000, copy: 1, level: 13, lane: 3, start: at("2026-12-03T20:00:00Z") },
+    { id: 1000000, copy: 2, level: 13, lane: 4, start: at("2026-12-04T19:59:59Z") },
+    { id: 1000001, copy: 1, level: 19, lane: 2, start: at("2026-12-04T20:00:00Z") },
+    { id: 1000000, copy: 3, level: 13, lane: 5, start: at("2026-12-05T20:00:00Z") },
+  ] }, now);
+  assert.equal(dueLootDay(now - 1), undefined);
+  assert.equal(dueLootDay(now), "2026-12-04");
+  assert.equal(dueLootDay(now + 600, "2026-12-04"), undefined);
+  assert.match(message, /Today · Fri,? 4 Dec\n2 planned starts\n• 23,200,000 Elixir/);
+  assert.match(message, /Tomorrow · Sat,? 5 Dec\n1 planned start\n• 21,600,000 Gold/);
+});
+
 test("private pairing, import, and signed scheduler retries", async context => {
   const telegramSecret = "telegram-test-secret";
   const qstashKey = "qstash-test-secret";
@@ -126,7 +144,7 @@ test("private pairing, import, and signed scheduler retries", async context => {
     return Response.json({ result: 1 });
   });
 
-  const now = 1_796_299_954;
+  const now = Date.parse("2026-12-03T08:00:00Z") / 1_000;
   let current = now;
   context.mock.method(Date, "now", () => current * 1_000);
   const update = (text: string, id = 123, secret = telegramSecret) => new Request(telegramUrl, {
@@ -164,6 +182,18 @@ test("private pairing, import, and signed scheduler retries", async context => {
   assert.equal((await reminders.fetch(scheduled())).status, 200);
   assert.equal(messages.length, 3);
   assert.match(messages[2], /Wizard Tower → L17/);
+
+  current = Date.parse("2026-12-03T08:59:59Z") / 1_000;
+  assert.equal((await reminders.fetch(scheduled())).status, 200);
+  assert.equal(messages.length, 3);
+  current += 1;
+  assert.equal((await reminders.fetch(scheduled())).status, 200);
+  assert.equal((await reminders.fetch(scheduled())).status, 200);
+  assert.equal(messages.length, 4);
+  assert.match(messages[3], /^Loot Planner/);
+  current += 86_400;
+  assert.equal((await reminders.fetch(scheduled())).status, 200);
+  assert.equal(messages.length, 5);
 });
 
 test("the hosted planner authenticates and preserves a web import when Telegram pairs", async context => {

@@ -1,5 +1,6 @@
 import { Receiver } from "@upstash/qstash";
 import { activeUpgrades, describePlan } from "../src/planner.ts";
+import { describeLoot, dueLootDay } from "../src/loot.ts";
 import { env, exclusively, loadState, saveState, sendMessage } from "../src/services.ts";
 
 export default {
@@ -25,16 +26,25 @@ export default {
       const now = Math.floor(Date.now() / 1_000);
       const sent = new Set(state.sent);
       const due = activeUpgrades(state.village).filter(upgrade => upgrade.endsAt <= now && !sent.has(upgrade.key));
-      if (!due.length) return new Response("OK");
+      const lootDay = dueLootDay(now, state.lootSentDay);
 
-      const finished = due.map(upgrade => `• ${upgrade.name} → L${upgrade.level}`);
-      await sendMessage(state.chatId, [
-        "These upgrades are expected to be finished",
-        ...finished,
-        "",
-        describePlan(state.village, now),
-      ].join("\n"));
-      await saveState({ ...state, sent: [...state.sent, ...due.map(upgrade => upgrade.key)] });
+      if (due.length) {
+        const finished = due.map(upgrade => `• ${upgrade.name} → L${upgrade.level}`);
+        await sendMessage(state.chatId, [
+          "These upgrades are expected to be finished",
+          ...finished,
+          "",
+          describePlan(state.village, now),
+        ].join("\n"));
+        state.sent = [...state.sent, ...due.map(upgrade => upgrade.key)];
+        await saveState(state);
+      }
+
+      if (lootDay) {
+        await sendMessage(state.chatId, describeLoot(state.village, state.schedule, now));
+        state.lootSentDay = lootDay;
+        await saveState(state);
+      }
       return new Response("OK");
     });
   },
